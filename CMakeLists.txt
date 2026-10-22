@@ -47,7 +47,7 @@ if(APPLE)
     pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
     set(SDL2_TARGET PkgConfig::SDL2)
     set(SODIUM_TARGET PkgConfig::SODIUM)
-else()
+elseif(WIN32 OR VCPKG_TOOLCHAIN)
     # Use vcpkg's CMake packages rather than pkg-config: with a multi-config generator (Visual Studio) the vcpkg
     # toolchain puts its debug tree first on CMAKE_PREFIX_PATH, so pkg-config would link the debug builds (SDL2d.dll)
     find_package(FFmpeg REQUIRED)
@@ -55,8 +55,17 @@ else()
     find_package(unofficial-sodium CONFIG REQUIRED)
     set(SDL2_TARGET SDL2::SDL2)
     set(SODIUM_TARGET unofficial-sodium::sodium)
+else()
+    # Linux: distribution packages, located through pkg-config (see README for the Ubuntu package list)
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale libswresample)
+    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+    pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
+    set(FFMPEG_LIBRARIES PkgConfig::FFMPEG)
+    set(SDL2_TARGET PkgConfig::SDL2)
+    set(SODIUM_TARGET PkgConfig::SODIUM)
 endif()
 pkg_check_modules(LIBUSB REQUIRED IMPORTED_TARGET libusb-1.0)
+find_package(Threads REQUIRED)
 include_directories(${FFMPEG_INCLUDE_DIRS})
 
 find_package(Qt5 COMPONENTS Quick Multimedia  REQUIRED)
@@ -90,7 +99,8 @@ target_link_libraries(${PROJECT_NAME}
         ${FFMPEG_LIBRARIES}
         ${SDL2_TARGET}
         PkgConfig::LIBUSB
-        ${SODIUM_TARGET})
+        ${SODIUM_TARGET}
+        Threads::Threads)
 
 option(FPV4WIN_BUILD_TESTS "Build decoder/renderer test programs (see tests/run_tests.sh)" OFF)
 if (FPV4WIN_BUILD_TESTS)

@@ -1,0 +1,9 @@
+# Lets the logged-in desktop user open RTL8812AU adapters through libusb without root.
+# Install:
+#   sudo cp linux/99-fpv4win-rtl8812au.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+# then re-plug the adapter. These are the adapter IDs fpv4win lists first (see WFBReceiver::GetDongleList);
+# add a line for any other RTL8812AU-based adapter you use (find its ID with lsusb).
+SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="8812", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="881a", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0b05", ATTR{idProduct}=="17d2", MODE="0660", TAG+="uaccess"

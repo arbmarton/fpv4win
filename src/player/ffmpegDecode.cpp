@@ -1,6 +1,8 @@
 #include "ffmpegDecode.h"
 #include <QDateTime>
 #include <QThread>
+#include <chrono>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
@@ -337,7 +339,7 @@ bool FFmpegDecoder::DecodeVideo(const AVPacket *av_pkt, shared_ptr<AVFrame> &pOu
 bool FFmpegDecoder::OutputFrame(AVFrame *decoded, shared_ptr<AVFrame> &pOutFrame) {
     int ret;
     if (decoded->hw_frames_ctx) {
-        // Copy data from the hw surface to the out frame (NV12 for VideoToolbox / D3D11VA 8-bit).
+        // Copy data from the hw surface to the out frame (NV12 for VideoToolbox / D3D11VA / VAAPI 8-bit).
         ret = av_hwframe_transfer_data(pOutFrame.get(), decoded, 0);
         if (ret < 0) {
             char errStr[AV_ERROR_MAX_STRING_SIZE];

@@ -59,6 +59,29 @@ It is recommended to use with [OpenIPC](https://github.com/OpenIPC) FPV
   [config]
   hwDecode=0
   ```
+- Linux (Ubuntu 24.04 or newer):
+  ```sh
+  sudo apt install build-essential cmake pkg-config git \
+      qtbase5-dev qtdeclarative5-dev qtmultimedia5-dev \
+      qml-module-qtquick-controls2 qml-module-qt-labs-platform qt5-gtk-platformtheme \
+      libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+      libsdl2-dev libsodium-dev libusb-1.0-0-dev
+  git submodule update --init
+  cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release
+  cmake --build build-linux -j$(nproc)
+  cd build-linux && ./fpv4win
+  ```
+  Ubuntu 22.04 and older are not supported out of the box: the code needs FFmpeg 5.1+ and a compiler
+  with `<format>` (GCC 13+), which those releases don't ship.
+
+  The adapter is accessed directly through libusb, so no kernel driver is needed (if one is loaded it is
+  detached when the stream starts). To use the adapter without root, install the udev rule and re-plug it:
+  ```sh
+  sudo cp linux/99-fpv4win-rtl8812au.rules /etc/udev/rules.d/
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  ```
+  Video is decoded with VAAPI when available (install `intel-media-va-driver` or `mesa-va-drivers` for
+  your GPU), falling back to software decoding; `hwDecode=0` in `config.ini` forces software decoding.
 
 ### Tests (macOS)
 `tests/` contains a decoder test and an end-to-end render test. They need the `ffmpeg` CLI
