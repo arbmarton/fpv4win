@@ -5,6 +5,10 @@
 #ifndef FPV_WFB_RTP_H
 #define FPV_WFB_RTP_H
 
+#if !defined(_WIN32)
+#include <arpa/inet.h> // ntohs / ntohl (Windows gets them from winsock2.h via WFBReceiver.h)
+#endif
+
 #if defined(_WIN32)
 #pragma pack(push, 1)
 #endif // defined(_WIN32)
