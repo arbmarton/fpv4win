@@ -6,6 +6,7 @@
 
 #include "player/FrameSocketSender.h"
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -46,7 +47,8 @@ LONG ApplicationCrashHandler(EXCEPTION_POINTERS *pException) {
 
 #endif
 
-bool playStop = false;
+// Set from the decode thread, read by the main thread in headless mode.
+std::atomic<bool> playStop{false};
 
 std::string getCurrentTimestamp() {
     auto now = std::chrono::system_clock::now();
@@ -166,7 +168,7 @@ void initialize_acquisition(const UsbDeviceId usbDeviceId, const int udp_port, c
         start_decode_thread(udp_port, python_port, image_send_frequency_ms);
     });
     while (!playStop) {
-        sleep(0.1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 }
 
