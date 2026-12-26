@@ -7,6 +7,7 @@
 #include <sys/socket.h>
 #endif
 
+#include <chrono>
 #include <memory>
 
 struct AVFrame;
@@ -20,12 +21,22 @@ private:
     using socket_t = int;
 #endif
 
+    // The connected client. The listening socket only lives inside initialize().
     socket_t sockfd;
     bool connected;
+
+    // After a failed initialize(), further calls return false without trying until nextAttempt,
+    // so a port that cannot be bound is retried (and logged) with a growing delay, not per frame.
+    std::chrono::steady_clock::time_point nextAttempt;
+    std::chrono::milliseconds retryDelay;
+
+    void closeConnection();
 
 public:
     FrameSocketSender();
 
+    // Listens on 127.0.0.1:port and blocks until one client connects. Returns false if that
+    // failed (logged) or if it is still backing off after an earlier failure (not logged).
     bool initialize(int port);
     bool isConnected() const { return connected; }
 

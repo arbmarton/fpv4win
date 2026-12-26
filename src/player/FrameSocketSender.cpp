@@ -2,12 +2,16 @@
 
 #include "ffmpegDecode.h"
 
+#include <algorithm>
 #include <iostream>
+#include <string>
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <cerrno>
+#include <cstring>
 #include <netinet/in.h>
 #include <unistd.h>
 
@@ -18,83 +22,109 @@ static int closesocket(int fd) { return ::close(fd); }
 #endif
 
 namespace {
+constexpr std::chrono::milliseconds kFirstRetryDelay{1000};
+constexpr std::chrono::milliseconds kMaxRetryDelay{30000};
+
+// Winsock is started once for the whole process and never cleaned up: process exit releases it,
+// and the detached decode thread in main.cpp may still be using sockets at that point.
 bool startupSockets() {
 #ifdef _WIN32
-    WSADATA wsaData;
-    return WSAStartup(MAKEWORD(2, 2), &wsaData) == 0;
+    static const bool started = [] {
+        WSADATA wsaData;
+        return WSAStartup(MAKEWORD(2, 2), &wsaData) == 0;
+    }();
+    return started;
 #else
     return true;
 #endif
 }
 
-void cleanupSockets() {
+std::string lastSocketError() {
 #ifdef _WIN32
-    WSACleanup();
+    return "WSA error " + std::to_string(WSAGetLastError());
+#else
+    return std::strerror(errno);
 #endif
 }
 } // namespace
 
-FrameSocketSender::FrameSocketSender() 
-    : sockfd(INVALID_SOCKET), 
-    connected(false) 
+FrameSocketSender::FrameSocketSender()
+    : sockfd(INVALID_SOCKET),
+    connected(false),
+    retryDelay(kFirstRetryDelay)
 {
 }
 
 FrameSocketSender::~FrameSocketSender() {
+    closeConnection();
+}
+
+void FrameSocketSender::closeConnection() {
     if (sockfd != INVALID_SOCKET) {
         closesocket(sockfd);
-        cleanupSockets();
+        sockfd = INVALID_SOCKET;
     }
+    connected = false;
 }
 
 bool FrameSocketSender::initialize(int port) {
-    if (!startupSockets()) {
+    if (std::chrono::steady_clock::now() < nextAttempt) {
         return false;
     }
+    closeConnection();
 
-    sockfd = socket(AF_INET, SOCK_STREAM, 0);
-    if (sockfd == INVALID_SOCKET) {
-        cleanupSockets();
+    socket_t listener = INVALID_SOCKET;
+    auto fail = [&](const char* step) {
+        const std::string reason = lastSocketError();  // before closesocket() can overwrite it
+        if (listener != INVALID_SOCKET) {
+            closesocket(listener);
+        }
+        std::cerr << "Frame sender: " << step << " on 127.0.0.1:" << port << " failed: " << reason
+                  << "; retrying in " << retryDelay.count() / 1000.0 << " s" << std::endl;
+        nextAttempt = std::chrono::steady_clock::now() + retryDelay;
+        retryDelay = (std::min)(retryDelay * 2, kMaxRetryDelay);  // parenthesised: windows.h defines a min macro
         return false;
+    };
+
+    if (!startupSockets()) {
+        return fail("WSAStartup");
+    }
+
+    listener = socket(AF_INET, SOCK_STREAM, 0);
+    if (listener == INVALID_SOCKET) {
+        return fail("socket");
     }
 
     // Allow socket reuse
     int opt = 1;
-    setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, (char*)&opt, sizeof(opt));
+    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, (char*)&opt, sizeof(opt));
 
-    sockaddr_in addr;
+    // Loopback only: Python always connects from this machine, and the raw video must not be
+    // reachable from the network, where any other connection would also take the single client slot.
+    sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = INADDR_ANY;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    if (::bind(sockfd, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
-        closesocket(sockfd);
-        sockfd = INVALID_SOCKET;
-        cleanupSockets();
-        return false;
+    if (::bind(listener, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
+        return fail("bind");
     }
 
-    if (listen(sockfd, 1) == SOCKET_ERROR) {
-        closesocket(sockfd);
-        sockfd = INVALID_SOCKET;
-        cleanupSockets();
-        return false;
+    if (listen(listener, 1) == SOCKET_ERROR) {
+        return fail("listen");
     }
 
-    std::cout << "Waiting for Python client to connect on port " << port << "..." << std::endl;
+    std::cout << "Waiting for Python client to connect on 127.0.0.1:" << port << "..." << std::endl;
 
-    // Accept connection
-    socket_t client = accept(sockfd, NULL, NULL);
+    socket_t client = accept(listener, NULL, NULL);
     if (client == INVALID_SOCKET) {
-        closesocket(sockfd);
-        sockfd = INVALID_SOCKET;
-        cleanupSockets();
-        return false;
+        return fail("accept");
     }
 
-    closesocket(sockfd);
+    closesocket(listener);
     sockfd = client;
     connected = true;
+    retryDelay = kFirstRetryDelay;
 
     std::cout << "Python client connected!" << std::endl;
     return true;
@@ -165,8 +195,8 @@ bool FrameSocketSender::sendFrame(const std::shared_ptr<AVFrame>& frame) {
     sws_freeContext(swsCtx);
 
     if (!success) {
-        connected = false;
-        std::cout << "Connection lost to Python client" << std::endl;
+        std::cout << "Connection lost to Python client: " << lastSocketError() << std::endl;
+        closeConnection();
     }
 
     return success;

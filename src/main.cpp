@@ -129,8 +129,9 @@ void start_decode_thread(const int udp_port, const int python_port, const int im
                 if (!frame) {
                     continue;
                 }
-                if (!frameSender->isConnected()) {
-                    frameSender->initialize(python_port);
+                // initialize() logs a failure and then backs off, so this does not retry every frame.
+                if (!frameSender->isConnected() && !frameSender->initialize(python_port)) {
+                    continue;
                 }
     
                 std::chrono::steady_clock::time_point current_time = std::chrono::steady_clock::now();

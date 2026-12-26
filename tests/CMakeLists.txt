@@ -9,6 +9,7 @@ add_executable(test_render test_render.cpp
         ${PLAYER_SRC_DIR}/QQuickRealTimePlayer.cpp
         ${PLAYER_SRC_DIR}/QQuickRealTimePlayer.h
         ${PLAYER_SRC_DIR}/RealTimeRenderer.cpp
+        ${PLAYER_SRC_DIR}/FrameSocketSender.cpp
         ${PLAYER_SRC_DIR}/ffmpegDecode.cpp
         ${PLAYER_SRC_DIR}/JpegEncoder.cpp
         ${PLAYER_SRC_DIR}/GifEncoder.cpp
